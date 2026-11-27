@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:uas_pmobile/models/menu_item.dart';
+import 'package:uas_pmobile/models/menu_item.dart' as model;
 import 'package:uas_pmobile/pages/menu_form_page.dart';
 import 'package:uas_pmobile/pages/order_page.dart';
 import 'package:uas_pmobile/screens/transaction_history_screen.dart';
@@ -9,6 +9,7 @@ import 'package:uas_pmobile/widgets/neo_badge.dart';
 import 'package:uas_pmobile/widgets/neo_button.dart';
 import 'package:uas_pmobile/widgets/neo_card.dart';
 import 'package:uas_pmobile/widgets/neo_empty_state.dart';
+import 'package:uas_pmobile/widgets/neo_top_toast.dart';
 
 class MenuListPage extends StatefulWidget {
   const MenuListPage({super.key});
@@ -18,7 +19,7 @@ class MenuListPage extends StatefulWidget {
 }
 
 class _MenuListPageState extends State<MenuListPage> {
-  List<MenuItem> _menuList = [];
+  List<model.MenuItem> _menuList = [];
   bool _isLoading = true;
   String _selectedFilter = 'semua'; // 'semua', 'minuman', 'makanan'
 
@@ -30,14 +31,14 @@ class _MenuListPageState extends State<MenuListPage> {
 
   Future<void> _loadMenuData() async {
     setState(() => _isLoading = true);
-    final List<MenuItem> items = await MenuStorageService.loadMenuItems();
+    final List<model.MenuItem> items = await MenuStorageService.loadMenuItems();
     setState(() {
       _menuList = items;
       _isLoading = false;
     });
   }
 
-  List<MenuItem> get _filteredList {
+  List<model.MenuItem> get _filteredList {
     if (_selectedFilter == 'minuman') {
       return _menuList.where((m) => m.isMinuman).toList();
     } else if (_selectedFilter == 'makanan') {
@@ -52,7 +53,7 @@ class _MenuListPageState extends State<MenuListPage> {
       MaterialPageRoute(builder: (_) => const MenuFormPage()),
     );
 
-    if (newItem is MenuItem) {
+    if (newItem is model.MenuItem) {
       await MenuStorageService.addMenuItem(newItem);
       await _loadMenuData();
       if (mounted) {
@@ -61,13 +62,13 @@ class _MenuListPageState extends State<MenuListPage> {
     }
   }
 
-  Future<void> _navigateToEditMenu(MenuItem item) async {
+  Future<void> _navigateToEditMenu(model.MenuItem item) async {
     final dynamic updatedItem = await Navigator.push(
       context,
       MaterialPageRoute(builder: (_) => MenuFormPage(initialItem: item)),
     );
 
-    if (updatedItem is MenuItem) {
+    if (updatedItem is model.MenuItem) {
       await MenuStorageService.updateMenuItem(updatedItem);
       await _loadMenuData();
       if (mounted) {
@@ -76,7 +77,7 @@ class _MenuListPageState extends State<MenuListPage> {
     }
   }
 
-  Future<void> _confirmDeleteMenu(MenuItem item) async {
+  Future<void> _confirmDeleteMenu(model.MenuItem item) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) {
@@ -99,8 +100,11 @@ class _MenuListPageState extends State<MenuListPage> {
                         radius: 8,
                         shadowOffset: const Offset(2, 2),
                       ),
-                      child: const Icon(Icons.delete_outline,
-                          size: 24, color: AppColors.textMain),
+                      child: const Icon(
+                        Icons.delete_outline,
+                        size: 24,
+                        color: AppColors.textMain,
+                      ),
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
@@ -162,22 +166,11 @@ class _MenuListPageState extends State<MenuListPage> {
   }
 
   void _showToast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(
-            fontWeight: FontWeight.w700,
-            color: AppColors.textMain,
-          ),
-        ),
-        backgroundColor: AppColors.secondaryYellow,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-          side: const BorderSide(color: AppColors.borderDark, width: 2.0),
-        ),
-      ),
+    NeoTopToast.show(
+      context,
+      message: message,
+      backgroundColor: AppColors.secondaryYellow,
+      icon: Icons.check_circle_outline,
     );
   }
 
@@ -203,7 +196,6 @@ class _MenuListPageState extends State<MenuListPage> {
       appBar: AppBar(
         title: const Text('Kasir Warung Kopi'),
         actions: [
-          // Tombol Akses Riwayat Transaksi & Profit
           IconButton(
             icon: const Icon(Icons.receipt_long_outlined),
             tooltip: 'Riwayat & Profit',
@@ -242,134 +234,141 @@ class _MenuListPageState extends State<MenuListPage> {
                 )
               : Column(
                   children: [
-                    // Filter Kategori Tab
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                       child: Row(
                         children: [
                           _buildFilterChip('semua', 'Semua (${_menuList.length})'),
                           const SizedBox(width: 8),
-                          _buildFilterChip('minuman',
-                              'Minuman (${_menuList.where((m) => m.isMinuman).length})'),
+                          _buildFilterChip(
+                            'minuman',
+                            'Minuman (${_menuList.where((m) => m.isMinuman).length})',
+                          ),
                           const SizedBox(width: 8),
-                          _buildFilterChip('makanan',
-                              'Makanan (${_menuList.where((m) => m.isMakanan).length})'),
+                          _buildFilterChip(
+                            'makanan',
+                            'Makanan (${_menuList.where((m) => m.isMakanan).length})',
+                          ),
                         ],
                       ),
                     ),
                     Expanded(
                       child: filtered.isEmpty
-                          ? Center(
+                          ? const Center(
                               child: Text(
                                 'Tidak ada menu dalam kategori ini.',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textMuted,
                                 ),
                               ),
                             )
-                          : ListView.builder(
+                          : GridView.builder(
                               padding:
                                   const EdgeInsets.fromLTRB(16, 8, 16, 110),
+                              gridDelegate:
+                                  const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                crossAxisSpacing: 12,
+                                mainAxisSpacing: 12,
+                                mainAxisExtent: 196,
+                              ),
                               itemCount: filtered.length,
                               itemBuilder: (context, index) {
-                                final MenuItem item = filtered[index];
+                                final model.MenuItem item = filtered[index];
                                 final bool isMakanan = item.isMakanan;
+                                final Color categoryColor = isMakanan
+                                    ? AppColors.primaryCoral
+                                    : AppColors.secondaryYellow;
 
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 12),
-                                  child: NeoCard(
-                                    padding: const EdgeInsets.all(12),
-                                    child: Row(
-                                      children: [
-                                        // Pembedaan Ikon & Warna Kategori
-                                        Container(
-                                          width: 48,
-                                          height: 48,
-                                          decoration: BoxDecoration(
-                                            color: isMakanan
-                                                ? AppColors.primaryCoral
-                                                : AppColors.secondaryYellow,
-                                            borderRadius:
-                                                BorderRadius.circular(8),
-                                            border: Border.all(
+                                return NeoCard(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Container(
+                                            width: 36,
+                                            height: 36,
+                                            decoration: BoxDecoration(
+                                              color: categoryColor,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
                                                 color: AppColors.borderDark,
-                                                width: 2.0),
-                                          ),
-                                          child: Icon(
-                                            isMakanan
-                                                ? Icons.restaurant
-                                                : Icons.local_cafe,
-                                            size: 24,
-                                            color: AppColors.textMain,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 12),
-                                        // Kolom nama, kategori, & harga
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      item.nama,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        fontSize: 15,
-                                                        fontWeight:
-                                                            FontWeight.w800,
-                                                        color:
-                                                            AppColors.textMain,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  NeoBadge(
-                                                    label: isMakanan
-                                                        ? 'Makanan'
-                                                        : 'Minuman',
-                                                    backgroundColor: isMakanan
-                                                        ? AppColors.primaryCoral
-                                                        : AppColors.secondaryYellow,
-                                                  ),
-                                                ],
+                                                width: 2.0,
                                               ),
-                                              const SizedBox(height: 4),
-                                              Text(
-                                                AppFormatters.rupiah(item.harga),
-                                                style: const TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: AppColors.textMuted,
-                                                ),
-                                              ),
-                                            ],
+                                            ),
+                                            child: Icon(
+                                              isMakanan
+                                                  ? Icons.restaurant
+                                                  : Icons.local_cafe,
+                                              size: 19,
+                                              color: AppColors.textMain,
+                                            ),
                                           ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: NeoBadge(
+                                              label: isMakanan
+                                                  ? 'Makanan'
+                                                  : 'Minuman',
+                                              backgroundColor: categoryColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        item.nama,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.textMain,
+                                          height: 1.2,
                                         ),
-                                        const SizedBox(width: 8),
-                                        // Tombol Edit
-                                        _buildActionButton(
-                                          icon: Icons.edit_outlined,
-                                          color: AppColors.accentTeal,
-                                          onTap: () =>
-                                              _navigateToEditMenu(item),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        AppFormatters.rupiah(item.harga),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textMuted,
                                         ),
-                                        const SizedBox(width: 8),
-                                        // Tombol Hapus
-                                        _buildActionButton(
-                                          icon: Icons.delete_outline,
-                                          color: AppColors.primaryCoral,
-                                          onTap: () =>
-                                              _confirmDeleteMenu(item),
-                                        ),
-                                      ],
-                                    ),
+                                      ),
+                                      const Spacer(),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: _buildActionButton(
+                                              icon: Icons.edit_outlined,
+                                              color: AppColors.accentTeal,
+                                              onTap: () =>
+                                                  _navigateToEditMenu(item),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: _buildActionButton(
+                                              icon: Icons.delete_outline,
+                                              color: AppColors.primaryCoral,
+                                              onTap: () =>
+                                                  _confirmDeleteMenu(item),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
                                 );
                               },
@@ -464,8 +463,7 @@ class _MenuListPageState extends State<MenuListPage> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 44,
-        height: 44,
+        height: 36,
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(8),
@@ -478,7 +476,7 @@ class _MenuListPageState extends State<MenuListPage> {
             ),
           ],
         ),
-        child: Icon(icon, size: 20, color: AppColors.textMain),
+        child: Icon(icon, size: 18, color: AppColors.textMain),
       ),
     );
   }

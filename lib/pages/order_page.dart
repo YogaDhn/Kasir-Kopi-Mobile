@@ -7,7 +7,6 @@ import 'package:uas_pmobile/widgets/neo_badge.dart';
 import 'package:uas_pmobile/widgets/neo_button.dart';
 import 'package:uas_pmobile/widgets/neo_card.dart';
 import 'package:uas_pmobile/widgets/neo_empty_state.dart';
-import 'package:uas_pmobile/widgets/neo_quantity_stepper.dart';
 
 class OrderPage extends StatefulWidget {
   final List<MenuItem> menuList;
@@ -182,7 +181,6 @@ class _OrderPageState extends State<OrderPage> {
       ),
       body: Column(
         children: [
-          // Filter Kategori Tab
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
             child: Row(
@@ -202,107 +200,161 @@ class _OrderPageState extends State<OrderPage> {
             ),
           ),
           Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
-              itemCount: filtered.length,
-              itemBuilder: (context, index) {
-                final MenuItem item = filtered[index];
-                final int qty = _quantities[item.id] ?? 0;
-                final int itemSubtotal = item.harga * qty;
-                final bool isMakanan = item.isMakanan;
+            child: filtered.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Tidak ada menu dalam kategori ini.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      mainAxisExtent: 224,
+                    ),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, index) {
+                      final MenuItem item = filtered[index];
+                      final int qty = _quantities[item.id] ?? 0;
+                      final int itemSubtotal = item.harga * qty;
+                      final bool isMakanan = item.isMakanan;
+                      final Color categoryColor = isMakanan
+                          ? AppColors.primaryCoral
+                          : AppColors.secondaryYellow;
 
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: NeoCard(
-                    padding: const EdgeInsets.all(12),
-                    color: qty > 0
-                        ? AppColors.surfaceCardAlt
-                        : AppColors.surfaceCard,
-                    child: Row(
-                      children: [
-                        // Pembedaan Ikon & Warna Kategori
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: isMakanan
-                                ? AppColors.primaryCoral
-                                : AppColors.secondaryYellow,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: AppColors.borderDark, width: 2.0),
-                          ),
-                          child: Icon(
-                            isMakanan ? Icons.restaurant : Icons.local_cafe,
-                            size: 24,
-                            color: AppColors.textMain,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        // Nama menu, kategori, & harga
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
+                      return NeoCard(
+                        padding: const EdgeInsets.all(10),
+                        color: qty > 0
+                            ? AppColors.surfaceCardAlt
+                            : AppColors.surfaceCard,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: categoryColor,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: AppColors.borderDark,
+                                      width: 2.0,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    isMakanan
+                                        ? Icons.restaurant
+                                        : Icons.local_cafe,
+                                    size: 18,
+                                    color: AppColors.textMain,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: NeoBadge(
+                                    label: isMakanan ? 'Makanan' : 'Minuman',
+                                    backgroundColor: categoryColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              item.nama,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textMain,
+                                height: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              AppFormatters.rupiah(item.harga),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                            if (qty > 0) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                'Sub: ${AppFormatters.rupiah(itemSubtotal)}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.textMain,
+                                ),
+                              ),
+                            ],
+                            const Spacer(),
+                            Row(
+                              children: [
+                                _buildStepperButton(
+                                  icon: Icons.remove,
+                                  color: qty > 0
+                                      ? AppColors.surfaceCard
+                                      : const Color(0xFFE5E7EB),
+                                  onTap: qty > 0
+                                      ? () => _decrement(item.id)
+                                      : null,
+                                ),
+                                Expanded(
+                                  child: Container(
+                                    height: 34,
+                                    margin: const EdgeInsets.symmetric(
+                                        horizontal: 6),
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: qty > 0
+                                          ? AppColors.secondaryYellow
+                                          : AppColors.surfaceCard,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: AppColors.borderDark,
+                                        width: 2.0,
+                                      ),
+                                    ),
                                     child: Text(
-                                      item.nama,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      '$qty',
                                       style: const TextStyle(
-                                        fontSize: 15,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.textMain,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 4),
-                                  NeoBadge(
-                                    label: isMakanan ? 'Makanan' : 'Minuman',
-                                    backgroundColor: isMakanan
-                                        ? AppColors.primaryCoral
-                                        : AppColors.secondaryYellow,
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                AppFormatters.rupiah(item.harga),
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textMuted,
                                 ),
-                              ),
-                              if (qty > 0) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Subtotal: ${AppFormatters.rupiah(itemSubtotal)}',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.textMain,
-                                  ),
+                                _buildStepperButton(
+                                  icon: Icons.add,
+                                  color: AppColors.accentTeal,
+                                  onTap: () => _increment(item.id),
                                 ),
                               ],
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 8),
-                        // Stepper kuantitas +/- (48x48dp per tombol)
-                        NeoQuantityStepper(
-                          value: qty,
-                          onIncrement: () => _increment(item.id),
-                          onDecrement: () => _decrement(item.id),
-                        ),
-                      ],
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
         ],
       ),
@@ -399,6 +451,34 @@ class _OrderPageState extends State<OrderPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildStepperButton({
+    required IconData icon,
+    required Color color,
+    required VoidCallback? onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 34,
+        height: 34,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.borderDark, width: 2.0),
+          boxShadow: [
+            if (onTap != null)
+              const BoxShadow(
+                color: AppColors.borderDark,
+                offset: Offset(2, 2),
+                blurRadius: 0,
+              ),
+          ],
+        ),
+        child: Icon(icon, size: 18, color: AppColors.textMain),
       ),
     );
   }
