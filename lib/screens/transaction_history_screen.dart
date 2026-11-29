@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uas_pmobile/models/transaction_record.dart';
 import 'package:uas_pmobile/services/transaction_storage_service.dart';
@@ -84,6 +85,26 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         .toList();
   }
 
+  List<({String nama, int qty})> _topSellingItems(
+    List<TransactionRecord> records,
+  ) {
+    final Map<String, int> counts = {};
+    for (final record in records) {
+      for (final item in record.items) {
+        final String name = item.menu.nama.trim();
+        if (name.isEmpty) continue;
+        counts[name] = (counts[name] ?? 0) + item.jumlah;
+      }
+    }
+
+    final List<({String nama, int qty})> sorted = counts.entries
+        .map((e) => (nama: e.key, qty: e.value))
+        .toList()
+      ..sort((a, b) => b.qty.compareTo(a.qty));
+
+    return sorted.take(3).toList();
+  }
+
   Future<void> _pickDateFromCalendar() async {
     final DateTime initialDate = _selectedDateKey != null
         ? (_transactions
@@ -128,6 +149,32 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       }
       return '${item.jumlah}x ${item.menu.nama}';
     }).join(', ');
+  }
+
+  String _buildReceiptText(TransactionRecord record) {
+    final StringBuffer buffer = StringBuffer()
+      ..writeln('=== STRUK KASIR WARUNG KOPI ===')
+      ..writeln('Tanggal: ${record.formattedDate} • ${record.formattedTime}')
+      ..writeln('--------------------------------');
+
+    for (final item in record.items) {
+      buffer.writeln(
+        '${item.jumlah}x ${item.menu.nama} = ${AppFormatters.rupiah(item.subtotal)}',
+      );
+      final String? note = item.catatanBersih;
+      if (note != null) {
+        buffer.writeln('   Catatan: $note');
+      }
+    }
+
+    buffer
+      ..writeln('--------------------------------')
+      ..writeln('Total Bayar : ${AppFormatters.rupiah(record.totalBayar)}')
+      ..writeln('Uang Tunai  : ${AppFormatters.rupiah(record.uangTunai)}')
+      ..writeln('Kembalian   : ${AppFormatters.rupiah(record.kembalian)}')
+      ..writeln('================================');
+
+    return buffer.toString().trimRight();
   }
 
   Future<void> _confirmClearHistory() async {
@@ -323,20 +370,54 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                 const SizedBox(height: 8),
                 const Divider(color: AppColors.borderDark, thickness: 1.5),
                 const SizedBox(height: 8),
-                _buildReceiptRow('Total Bayar',
-                    AppFormatters.rupiah(record.totalBayar),
-                    isBold: true),
+                _buildReceiptRow(
+                  'Total Bayar',
+                  AppFormatters.rupiah(record.totalBayar),
+                  isBold: true,
+                ),
                 const SizedBox(height: 4),
                 _buildReceiptRow(
-                    'Uang Tunai', AppFormatters.rupiah(record.uangTunai)),
+                  'Uang Tunai',
+                  AppFormatters.rupiah(record.uangTunai),
+                ),
                 const SizedBox(height: 4),
                 _buildReceiptRow(
-                    'Kembalian', AppFormatters.rupiah(record.kembalian)),
+                  'Kembalian',
+                  AppFormatters.rupiah(record.kembalian),
+                ),
                 const SizedBox(height: 20),
-                NeoButton(
-                  label: 'Tutup',
-                  backgroundColor: AppColors.secondaryYellow,
-                  onPressed: () => Navigator.pop(dialogContext),
+                Row(
+                  children: [
+                    Expanded(
+                      child: NeoButton(
+                        label: 'Salin Struk',
+                        icon: Icons.copy_rounded,
+                        backgroundColor: AppColors.accentTeal,
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: _buildReceiptText(record)),
+                          );
+                          if (!dialogContext.mounted) return;
+                          Navigator.pop(dialogContext);
+                          if (!mounted) return;
+                          NeoTopToast.show(
+                            context,
+                            message: 'Struk disalin ke clipboard.',
+                            backgroundColor: AppColors.accentTeal,
+                            icon: Icons.content_copy_rounded,
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: NeoButton(
+                        label: 'Tutup',
+                        backgroundColor: AppColors.secondaryYellow,
+                        onPressed: () => Navigator.pop(dialogContext),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -427,8 +508,10 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     final List<TransactionRecord> selectedDateRecords = _selectedDateKey == null
         ? _transactions
         : (grouped[_selectedDateKey] ?? const <TransactionRecord>[]);
-    final int selectedDateOmzet = selectedDateRecords.fold(
-        0, (sum, t) => sum + t.totalBayar);
+    final int selectedDateOmzet =
+        selectedDateRecords.fold(0, (sum, t) => sum + t.totalBayar);
+    final List<({String nama, int qty})> topItems =
+        _topSellingItems(selectedDateRecords);
 
     return Scaffold(
       appBar: AppBar(
@@ -626,9 +709,92 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                           ],
                         ),
                       ),
+                      const SizedBox(height: 16),
+
+                      // 3. Menu Terlaris Sesuai Tanggal Terpilih
+                      NeoCard(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Menu Terlaris',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textMain,
+                                  ),
+                                ),
+                                const NeoBadge(
+                                  label: 'Top 3',
+                                  backgroundColor: AppColors.secondaryYellow,
+                                  icon: Icons.local_fire_department,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+                            if (topItems.isEmpty)
+                              const Text(
+                                'Belum ada penjualan pada tanggal ini.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textMuted,
+                                ),
+                              )
+                            else
+                              ...topItems.asMap().entries.map((entry) {
+                                final int rank = entry.key + 1;
+                                final item = entry.value;
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 8),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.bgCanvas,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                        color: AppColors.borderDark,
+                                        width: 1.5),
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '#$rank ${item.nama}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppColors.textMain,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${item.qty} terjual',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                          color: AppColors.textMain,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              }),
+                          ],
+                        ),
+                      ),
                       const SizedBox(height: 20),
 
-                      // 3. Daftar Transaksi Sesuai Tanggal Terpilih
+                      // 4. Daftar Transaksi Sesuai Tanggal Terpilih
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [

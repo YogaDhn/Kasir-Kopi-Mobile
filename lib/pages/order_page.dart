@@ -68,14 +68,22 @@ class _OrderPageState extends State<OrderPage> {
     'strawberry',
   ];
 
+  final TextEditingController _searchController = TextEditingController();
   late final Map<String, int> _quantities;
   final Map<String, String> _notes = {};
   String _selectedFilter = 'semua';
+  String _searchQuery = '';
 
   @override
   void initState() {
     super.initState();
     _quantities = {for (final item in widget.menuList) item.id: 0};
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   int get _totalItems =>
@@ -90,18 +98,33 @@ class _OrderPageState extends State<OrderPage> {
     return total;
   }
 
-  List<model.MenuItem> get _filteredList {
-    if (_selectedFilter == 'minuman') {
-      return widget.menuList.where((m) => m.isMinuman).toList();
-    } else if (_selectedFilter == 'makanan') {
-      return widget.menuList.where((m) => m.isMakanan).toList();
-    }
-    return widget.menuList;
-  }
-
   bool _isSweetFood(model.MenuItem item) {
     final String lowerName = item.nama.toLowerCase();
     return _sweetKeywords.any((keyword) => lowerName.contains(keyword));
+  }
+
+  List<model.MenuItem> get _filteredList {
+    final String q = _searchQuery.trim().toLowerCase();
+    return widget.menuList.where((m) {
+      final bool matchesCategory;
+      switch (_selectedFilter) {
+        case 'minuman':
+          matchesCategory = m.isMinuman;
+          break;
+        case 'gurih':
+          matchesCategory = m.isMakanan && !_isSweetFood(m);
+          break;
+        case 'manis':
+          matchesCategory = m.isMakanan && _isSweetFood(m);
+          break;
+        case 'semua':
+        default:
+          matchesCategory = true;
+          break;
+      }
+      final bool matchesQuery = q.isEmpty || m.nama.toLowerCase().contains(q);
+      return matchesCategory && matchesQuery;
+    }).toList();
   }
 
   String _effectiveNoteType(model.MenuItem item) {
@@ -264,6 +287,11 @@ class _OrderPageState extends State<OrderPage> {
     }
 
     final filtered = _filteredList;
+    final int minumanCount = widget.menuList.where((m) => m.isMinuman).length;
+    final int gurihCount =
+        widget.menuList.where((m) => m.isMakanan && !_isSweetFood(m)).length;
+    final int manisCount =
+        widget.menuList.where((m) => m.isMakanan && _isSweetFood(m)).length;
 
     return Scaffold(
       appBar: AppBar(
@@ -297,18 +325,69 @@ class _OrderPageState extends State<OrderPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
+            child: Column(
               children: [
-                _buildFilterChip('semua', 'Semua (${widget.menuList.length})'),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'minuman',
-                  'Minuman (${widget.menuList.where((m) => m.isMinuman).length})',
+                TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
+                  decoration: InputDecoration(
+                    hintText: 'Cari nama menu...',
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: AppColors.borderDark,
+                    ),
+                    suffixIcon: _searchQuery.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(
+                              Icons.close,
+                              color: AppColors.borderDark,
+                            ),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                    filled: true,
+                    fillColor: AppColors.surfaceCard,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderDark,
+                        width: 2.0,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderDark,
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
                 ),
-                const SizedBox(width: 8),
-                _buildFilterChip(
-                  'makanan',
-                  'Makanan (${widget.menuList.where((m) => m.isMakanan).length})',
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _buildFilterChip(
+                        'semua',
+                        'Semua (${widget.menuList.length})',
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('minuman', 'Minuman ($minumanCount)'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('gurih', 'Gurih ($gurihCount)'),
+                      const SizedBox(width: 8),
+                      _buildFilterChip('manis', 'Manis ($manisCount)'),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -317,7 +396,8 @@ class _OrderPageState extends State<OrderPage> {
             child: filtered.isEmpty
                 ? const Center(
                     child: Text(
-                      'Tidak ada menu dalam kategori ini.',
+                      'Tidak ada menu yang cocok dengan filter atau pencarian.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -564,39 +644,34 @@ class _OrderPageState extends State<OrderPage> {
 
   Widget _buildFilterChip(String value, String label) {
     final bool isSelected = _selectedFilter == value;
-    return Expanded(
-      child: GestureDetector(
-        onTap: () {
-          setState(() {
-            _selectedFilter = value;
-          });
-        },
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: isSelected ? AppColors.secondaryYellow : AppColors.surfaceCard,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.borderDark, width: 2.0),
-            boxShadow: [
-              if (isSelected)
-                const BoxShadow(
-                  color: AppColors.borderDark,
-                  offset: Offset(2, 2),
-                  blurRadius: 0,
-                ),
-            ],
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: AppColors.textMain,
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _selectedFilter = value;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.secondaryYellow : AppColors.surfaceCard,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.borderDark, width: 2.0),
+          boxShadow: [
+            if (isSelected)
+              const BoxShadow(
+                color: AppColors.borderDark,
+                offset: Offset(2, 2),
+                blurRadius: 0,
               ),
-            ),
+          ],
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+            color: AppColors.textMain,
           ),
         ),
       ),
