@@ -20,6 +20,9 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   List<TransactionRecord> _transactions = [];
   bool _isLoading = true;
 
+  /// `null` berarti menampilkan semua tanggal; selain itu berisi key tanggal (`record.formattedDate`).
+  String? _selectedDateKey;
+
   @override
   void initState() {
     super.initState();
@@ -30,19 +33,91 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     setState(() => _isLoading = true);
     final List<TransactionRecord> data =
         await TransactionStorageService.loadTransactions();
+
+    final String todayKey = _formatDateOnly(DateTime.now());
+    final bool hasToday = data.any((t) => t.formattedDate == todayKey);
+
     setState(() {
       _transactions = data;
+      if (_selectedDateKey != null &&
+          !data.any((t) => t.formattedDate == _selectedDateKey)) {
+        _selectedDateKey = hasToday ? todayKey : null;
+      }
       _isLoading = false;
     });
+  }
+
+  String _formatDateOnly(DateTime dt) {
+    const List<String> months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    final String day = dt.day.toString().padLeft(2, '0');
+    final String month = months[dt.month - 1];
+    return '$day $month ${dt.year}';
   }
 
   Map<String, List<TransactionRecord>> get _groupedTransactions {
     final Map<String, List<TransactionRecord>> map = {};
     for (final t in _transactions) {
-      final String key = t.formattedDate;
-      map.putIfAbsent(key, () => []).add(t);
+      map.putIfAbsent(t.formattedDate, () => []).add(t);
     }
     return map;
+  }
+
+  List<TransactionRecord> get _visibleTransactions {
+    if (_selectedDateKey == null) {
+      return _transactions;
+    }
+    return _transactions
+        .where((t) => t.formattedDate == _selectedDateKey)
+        .toList();
+  }
+
+  Future<void> _pickDateFromCalendar() async {
+    final DateTime initialDate = _selectedDateKey != null
+        ? (_transactions
+                .where((t) => t.formattedDate == _selectedDateKey)
+                .map((t) => t.tanggalWaktu)
+                .firstOrNull ??
+            DateTime.now())
+        : DateTime.now();
+
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(2024, 1, 1),
+      lastDate: DateTime(2030, 12, 31),
+      builder: (context, child) {
+        return Theme(
+          data: Theme.of(context).copyWith(
+            colorScheme: const ColorScheme.light(
+              primary: AppColors.secondaryYellow,
+              onPrimary: AppColors.textMain,
+              surface: AppColors.surfaceCard,
+              onSurface: AppColors.textMain,
+            ),
+          ),
+          child: child!,
+        );
+      },
+    );
+
+    if (picked != null && mounted) {
+      setState(() {
+        _selectedDateKey = _formatDateOnly(picked);
+      });
+    }
   }
 
   String _formatRecordItemsWithNotes(TransactionRecord record) {
@@ -295,6 +370,50 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     );
   }
 
+  Widget _buildDateFilterChip({
+    required String label,
+    required bool isSelected,
+    required VoidCallback onTap,
+    IconData? icon,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: isSelected ? AppColors.secondaryYellow : AppColors.bgCanvas,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.borderDark, width: 2.0),
+          boxShadow: [
+            if (isSelected)
+              const BoxShadow(
+                color: AppColors.borderDark,
+                offset: Offset(2, 2),
+                blurRadius: 0,
+              ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 15, color: AppColors.textMain),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                color: AppColors.textMain,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final int todayProfit =
@@ -302,6 +421,14 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     final int todayCount =
         TransactionStorageService.calculateTodayCount(_transactions);
     final grouped = _groupedTransactions;
+    final List<String> dateKeys = grouped.keys.toList();
+    final List<TransactionRecord> visibleTransactions = _visibleTransactions;
+
+    final List<TransactionRecord> selectedDateRecords = _selectedDateKey == null
+        ? _transactions
+        : (grouped[_selectedDateKey] ?? const <TransactionRecord>[]);
+    final int selectedDateOmzet = selectedDateRecords.fold(
+        0, (sum, t) => sum + t.totalBayar);
 
     return Scaffold(
       appBar: AppBar(
@@ -397,202 +524,262 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                       ),
                       const SizedBox(height: 16),
 
-                      // Ringkasan Rekap Harian
+                      // 2. Pemilih Tanggal & Rekap Tanggal Terpilih
                       NeoCard(
                         padding: const EdgeInsets.all(14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
-                              'Rekap Omzet Per Tanggal',
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textMain,
-                              ),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Pilih Tanggal Rekap',
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.textMain,
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: _pickDateFromCalendar,
+                                  child: const NeoBadge(
+                                    label: 'Kalender',
+                                    backgroundColor: AppColors.accentTeal,
+                                    icon: Icons.calendar_month,
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 10),
-                            ...grouped.entries.map((entry) {
-                              final String dateStr = entry.key;
-                              final List<TransactionRecord> dailyList =
-                                  entry.value;
-                              final int dailyTotal = dailyList.fold(
-                                  0, (sum, t) => sum + t.totalBayar);
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 12, vertical: 8),
-                                decoration: BoxDecoration(
-                                  color: AppColors.bgCanvas,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                      color: AppColors.borderDark, width: 1.5),
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          dateStr,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.textMain,
-                                          ),
-                                        ),
-                                        Text(
-                                          '${dailyList.length} transaksi selesai',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.textMuted,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    Text(
-                                      AppFormatters.rupiah(dailyTotal),
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w900,
-                                        color: AppColors.textMain,
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  _buildDateFilterChip(
+                                    label: 'Semua (${_transactions.length})',
+                                    isSelected: _selectedDateKey == null,
+                                    onTap: () =>
+                                        setState(() => _selectedDateKey = null),
+                                  ),
+                                  ...dateKeys.map((key) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(left: 8),
+                                      child: _buildDateFilterChip(
+                                        label: key,
+                                        isSelected: _selectedDateKey == key,
+                                        onTap: () => setState(
+                                            () => _selectedDateKey = key),
                                       ),
+                                    );
+                                  }),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: AppColors.bgCanvas,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                    color: AppColors.borderDark, width: 1.5),
+                              ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        _selectedDateKey ?? 'Semua Tanggal',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.textMain,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${selectedDateRecords.length} transaksi selesai',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    AppFormatters.rupiah(selectedDateOmzet),
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w900,
+                                      color: AppColors.textMain,
                                     ),
-                                  ],
-                                ),
-                              );
-                            }),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       const SizedBox(height: 20),
 
-                      // 2. Daftar Riwayat Transaksi
+                      // 3. Daftar Transaksi Sesuai Tanggal Terpilih
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
-                            'Semua Transaksi',
-                            style: TextStyle(
+                          Text(
+                            _selectedDateKey == null
+                                ? 'Semua Transaksi'
+                                : 'Transaksi • $_selectedDateKey',
+                            style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
                               color: AppColors.textMain,
                             ),
                           ),
                           NeoBadge(
-                            label: '${_transactions.length} Total',
+                            label: '${visibleTransactions.length} Data',
                             backgroundColor: AppColors.accentTeal,
                           ),
                         ],
                       ),
                       const SizedBox(height: 12),
 
-                      ListView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: _transactions.length,
-                        itemBuilder: (context, index) {
-                          final TransactionRecord record = _transactions[index];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: GestureDetector(
-                              onTap: () => _showDetailReceipt(record),
-                              child: NeoCard(
-                                padding: const EdgeInsets.all(14),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Row(
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                      horizontal: 8,
-                                                      vertical: 3),
-                                              decoration: BoxDecoration(
-                                                color: AppColors.bgCanvas,
-                                                borderRadius:
-                                                    BorderRadius.circular(6),
-                                                border: Border.all(
-                                                    color: AppColors.borderDark,
-                                                    width: 1.5),
-                                              ),
-                                              child: Text(
-                                                record.formattedTime,
-                                                style: const TextStyle(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: AppColors.textMain,
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Text(
-                                              record.formattedDate,
-                                              style: const TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: AppColors.textMuted,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                        Text(
-                                          AppFormatters.rupiah(record.totalBayar),
-                                          style: const TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.w900,
-                                            color: AppColors.textMain,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Text(
-                                      _formatRecordItemsWithNotes(record),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: AppColors.textMain,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Tunai: ${AppFormatters.rupiah(record.uangTunai)} • Kembali: ${AppFormatters.rupiah(record.kembalian)}',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                            color: AppColors.textMuted,
-                                          ),
-                                        ),
-                                        const Icon(
-                                          Icons.chevron_right,
-                                          size: 18,
-                                          color: AppColors.textMain,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
+                      if (visibleTransactions.isEmpty)
+                        NeoCard(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Tidak ada transaksi pada tanggal ini.',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textMuted,
                                 ),
                               ),
-                            ),
-                          );
-                        },
-                      ),
+                              const SizedBox(height: 10),
+                              NeoButton(
+                                label: 'Tampilkan Semua',
+                                backgroundColor: AppColors.secondaryYellow,
+                                onPressed: () =>
+                                    setState(() => _selectedDateKey = null),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        ListView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: visibleTransactions.length,
+                          itemBuilder: (context, index) {
+                            final TransactionRecord record =
+                                visibleTransactions[index];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 12),
+                              child: GestureDetector(
+                                onTap: () => _showDetailReceipt(record),
+                                child: NeoCard(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3),
+                                                decoration: BoxDecoration(
+                                                  color: AppColors.bgCanvas,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                      color:
+                                                          AppColors.borderDark,
+                                                      width: 1.5),
+                                                ),
+                                                child: Text(
+                                                  record.formattedTime,
+                                                  style: const TextStyle(
+                                                    fontSize: 11,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: AppColors.textMain,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                record.formattedDate,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: AppColors.textMuted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          Text(
+                                            AppFormatters.rupiah(
+                                                record.totalBayar),
+                                            style: const TextStyle(
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w900,
+                                              color: AppColors.textMain,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        _formatRecordItemsWithNotes(record),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textMain,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Text(
+                                            'Tunai: ${AppFormatters.rupiah(record.uangTunai)} • Kembali: ${AppFormatters.rupiah(record.kembalian)}',
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.textMuted,
+                                            ),
+                                          ),
+                                          const Icon(
+                                            Icons.chevron_right,
+                                            size: 18,
+                                            color: AppColors.textMain,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                     ],
                   ),
                 ),
