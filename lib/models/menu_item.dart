@@ -3,16 +3,31 @@ class MenuItem {
   final String nama;
   final int harga;
   final String kategori; // 'minuman' atau 'makanan'
+  final String tipeCatatan; // 'otomatis', 'minuman', 'gurih', 'manis'
 
   const MenuItem({
     required this.id,
     required this.nama,
     required this.harga,
     this.kategori = 'minuman',
+    this.tipeCatatan = 'otomatis',
   });
 
   bool get isMinuman => kategori.toLowerCase() == 'minuman';
   bool get isMakanan => kategori.toLowerCase() == 'makanan';
+
+  String get normalizedTipeCatatan {
+    switch (tipeCatatan.toLowerCase()) {
+      case 'minuman':
+        return 'minuman';
+      case 'gurih':
+        return 'gurih';
+      case 'manis':
+        return 'manis';
+      default:
+        return 'otomatis';
+    }
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -20,6 +35,7 @@ class MenuItem {
       'nama': nama,
       'harga': harga,
       'kategori': kategori,
+      'tipeCatatan': normalizedTipeCatatan,
     };
   }
 
@@ -46,11 +62,17 @@ class MenuItem {
       }
     }
 
+    final dynamic rawTipe = json['tipeCatatan'];
+    final String resolvedTipe = (rawTipe is String && rawTipe.trim().isNotEmpty)
+        ? rawTipe.trim().toLowerCase()
+        : 'otomatis';
+
     return MenuItem(
       id: json['id'] as String? ?? '',
       nama: rawNama,
       harga: (json['harga'] as num?)?.toInt() ?? 0,
       kategori: resolvedKategori,
+      tipeCatatan: resolvedTipe,
     );
   }
 
@@ -59,12 +81,14 @@ class MenuItem {
     String? nama,
     int? harga,
     String? kategori,
+    String? tipeCatatan,
   }) {
     return MenuItem(
       id: id ?? this.id,
       nama: nama ?? this.nama,
       harga: harga ?? this.harga,
       kategori: kategori ?? this.kategori,
+      tipeCatatan: tipeCatatan ?? this.tipeCatatan,
     );
   }
 
@@ -76,9 +100,14 @@ class MenuItem {
           id == other.id &&
           nama == other.nama &&
           harga == other.harga &&
-          kategori == other.kategori;
+          kategori == other.kategori &&
+          normalizedTipeCatatan == other.normalizedTipeCatatan;
 
   @override
   int get hashCode =>
-      id.hashCode ^ nama.hashCode ^ harga.hashCode ^ kategori.hashCode;
+      id.hashCode ^
+      nama.hashCode ^
+      harga.hashCode ^
+      kategori.hashCode ^
+      normalizedTipeCatatan.hashCode;
 }

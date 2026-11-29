@@ -1,5 +1,5 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:uas_pmobile/models/menu_item.dart';
+import 'package:uas_pmobile/models/menu_item.dart' as model;
 import 'package:uas_pmobile/models/order_item.dart';
 import 'package:uas_pmobile/pages/checkout_page.dart';
 import 'package:uas_pmobile/theme/app_theme.dart';
@@ -7,9 +7,10 @@ import 'package:uas_pmobile/widgets/neo_badge.dart';
 import 'package:uas_pmobile/widgets/neo_button.dart';
 import 'package:uas_pmobile/widgets/neo_card.dart';
 import 'package:uas_pmobile/widgets/neo_empty_state.dart';
+import 'package:uas_pmobile/widgets/neo_top_toast.dart';
 
 class OrderPage extends StatefulWidget {
-  final List<MenuItem> menuList;
+  final List<model.MenuItem> menuList;
 
   const OrderPage({super.key, required this.menuList});
 
@@ -18,7 +19,57 @@ class OrderPage extends StatefulWidget {
 }
 
 class _OrderPageState extends State<OrderPage> {
+  static const List<String> _drinkPresetNotes = [
+    'Panas',
+    'Es Sedikit',
+    'Less Sugar',
+    'Extra Kopi',
+  ];
+
+  static const List<String> _savoryFoodPresetNotes = [
+    'Pedas',
+    'Tidak Pedas',
+    'Matang',
+    'Tanpa Sayur',
+  ];
+
+  static const List<String> _sweetFoodPresetNotes = [
+    'Kurang Manis',
+    'Ekstra Manis',
+    'Ekstra Topping',
+    'Tanpa Es Krim',
+  ];
+
+  static const List<String> _sweetKeywords = [
+    'cake',
+    'brownies',
+    'croissant',
+    'waffle',
+    'toast',
+    'pudding',
+    'tiramisu',
+    'donat',
+    'donut',
+    'pastry',
+    'pie',
+    'tart',
+    'crepe',
+    'pancake',
+    'churros',
+    'dessert',
+    'manis',
+    'coklat',
+    'cokelat',
+    'matcha',
+    'greentea',
+    'caramel',
+    'vanilla',
+    'stroberi',
+    'strawberry',
+  ];
+
   late final Map<String, int> _quantities;
+  final Map<String, String> _notes = {};
   String _selectedFilter = 'semua';
 
   @override
@@ -39,13 +90,53 @@ class _OrderPageState extends State<OrderPage> {
     return total;
   }
 
-  List<MenuItem> get _filteredList {
+  List<model.MenuItem> get _filteredList {
     if (_selectedFilter == 'minuman') {
       return widget.menuList.where((m) => m.isMinuman).toList();
     } else if (_selectedFilter == 'makanan') {
       return widget.menuList.where((m) => m.isMakanan).toList();
     }
     return widget.menuList;
+  }
+
+  bool _isSweetFood(model.MenuItem item) {
+    final String lowerName = item.nama.toLowerCase();
+    return _sweetKeywords.any((keyword) => lowerName.contains(keyword));
+  }
+
+  String _effectiveNoteType(model.MenuItem item) {
+    final String explicit = item.normalizedTipeCatatan;
+    if (explicit != 'otomatis') {
+      return explicit;
+    }
+    if (!item.isMakanan) {
+      return 'minuman';
+    }
+    return _isSweetFood(item) ? 'manis' : 'gurih';
+  }
+
+  List<String> _presetNotesFor(model.MenuItem item) {
+    switch (_effectiveNoteType(item)) {
+      case 'minuman':
+        return _drinkPresetNotes;
+      case 'manis':
+        return _sweetFoodPresetNotes;
+      case 'gurih':
+      default:
+        return _savoryFoodPresetNotes;
+    }
+  }
+
+  String _placeholderHintFor(model.MenuItem item) {
+    switch (_effectiveNoteType(item)) {
+      case 'minuman':
+        return 'Contoh: Es sedikit, tanpa gula...';
+      case 'manis':
+        return 'Contoh: Kurang manis, tambah keju...';
+      case 'gurih':
+      default:
+        return 'Contoh: Level pedas sedang, pisah sambal...';
+    }
   }
 
   void _increment(String id) {
@@ -57,8 +148,12 @@ class _OrderPageState extends State<OrderPage> {
   void _decrement(String id) {
     final int current = _quantities[id] ?? 0;
     if (current > 0) {
+      final int next = current - 1;
       setState(() {
-        _quantities[id] = current - 1;
+        _quantities[id] = next;
+        if (next == 0) {
+          _notes.remove(id);
+        }
       });
     }
   }
@@ -68,7 +163,38 @@ class _OrderPageState extends State<OrderPage> {
       for (final key in _quantities.keys) {
         _quantities[key] = 0;
       }
+      _notes.clear();
     });
+  }
+
+  Future<void> _editItemNote(model.MenuItem item) async {
+    if ((_quantities[item.id] ?? 0) <= 0) {
+      _increment(item.id);
+    }
+
+    final String? result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext sheetContext) {
+        return _NoteBottomSheet(
+          itemName: item.nama,
+          initialNote: _notes[item.id] ?? '',
+          presetNotes: _presetNotesFor(item),
+          placeholderHint: _placeholderHintFor(item),
+        );
+      },
+    );
+
+    if (result != null && mounted) {
+      setState(() {
+        if (result.isEmpty) {
+          _notes.remove(item.id);
+        } else {
+          _notes[item.id] = result;
+        }
+      });
+    }
   }
 
   Future<void> _proceedToCheckout() async {
@@ -76,24 +202,23 @@ class _OrderPageState extends State<OrderPage> {
     for (final menu in widget.menuList) {
       final int qty = _quantities[menu.id] ?? 0;
       if (qty > 0) {
-        selected.add(OrderItem(menu: menu, jumlah: qty));
+        final String? note = _notes[menu.id];
+        selected.add(
+          OrderItem(
+            menu: menu,
+            jumlah: qty,
+            catatan: (note != null && note.isNotEmpty) ? note : null,
+          ),
+        );
       }
     }
 
     if (selected.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Pilih minimal 1 item menu untuk dipesan.',
-            style: TextStyle(fontWeight: FontWeight.w700),
-          ),
-          backgroundColor: AppColors.borderDark,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: const BorderSide(color: AppColors.borderDark, width: 2.0),
-          ),
-        ),
+      NeoTopToast.show(
+        context,
+        message: 'Pilih minimal 1 item menu untuk dipesan.',
+        backgroundColor: AppColors.primaryCoral,
+        icon: Icons.warning_amber_rounded,
       );
       return;
     }
@@ -107,22 +232,11 @@ class _OrderPageState extends State<OrderPage> {
 
     if (success == true && mounted) {
       _resetOrder();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            'Transaksi selesai dan disimpan ke riwayat.',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: AppColors.textMain,
-            ),
-          ),
-          backgroundColor: AppColors.secondaryYellow,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-            side: const BorderSide(color: AppColors.borderDark, width: 2.0),
-          ),
-        ),
+      NeoTopToast.show(
+        context,
+        message: 'Transaksi selesai dan disimpan ke riwayat.',
+        backgroundColor: AppColors.secondaryYellow,
+        icon: Icons.check_circle_outline,
       );
       Navigator.pop(context);
     }
@@ -218,12 +332,13 @@ class _OrderPageState extends State<OrderPage> {
                       crossAxisCount: 2,
                       crossAxisSpacing: 12,
                       mainAxisSpacing: 12,
-                      mainAxisExtent: 224,
+                      mainAxisExtent: 242,
                     ),
                     itemCount: filtered.length,
                     itemBuilder: (context, index) {
-                      final MenuItem item = filtered[index];
+                      final model.MenuItem item = filtered[index];
                       final int qty = _quantities[item.id] ?? 0;
+                      final String? note = _notes[item.id];
                       final int itemSubtotal = item.harga * qty;
                       final bool isMakanan = item.isMakanan;
                       final Color categoryColor = isMakanan
@@ -269,7 +384,7 @@ class _OrderPageState extends State<OrderPage> {
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 6),
                             Text(
                               item.nama,
                               maxLines: 2,
@@ -281,7 +396,7 @@ class _OrderPageState extends State<OrderPage> {
                                 height: 1.2,
                               ),
                             ),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: 3),
                             Text(
                               AppFormatters.rupiah(item.harga),
                               maxLines: 1,
@@ -302,6 +417,39 @@ class _OrderPageState extends State<OrderPage> {
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
                                   color: AppColors.textMain,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              GestureDetector(
+                                onTap: () => _editItemNote(item),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: (note != null && note.isNotEmpty)
+                                        ? AppColors.secondaryYellow
+                                        : AppColors.surfaceCard,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: AppColors.borderDark,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    (note != null && note.isNotEmpty)
+                                        ? 'Catatan: $note'
+                                        : '+ Catatan',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.textMain,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
@@ -479,6 +627,179 @@ class _OrderPageState extends State<OrderPage> {
           ],
         ),
         child: Icon(icon, size: 18, color: AppColors.textMain),
+      ),
+    );
+  }
+}
+
+class _NoteBottomSheet extends StatefulWidget {
+  final String itemName;
+  final String initialNote;
+  final List<String> presetNotes;
+  final String placeholderHint;
+
+  const _NoteBottomSheet({
+    required this.itemName,
+    required this.initialNote,
+    required this.presetNotes,
+    required this.placeholderHint,
+  });
+
+  @override
+  State<_NoteBottomSheet> createState() => _NoteBottomSheetState();
+}
+
+class _NoteBottomSheetState extends State<_NoteBottomSheet> {
+  late final TextEditingController _controller;
+  late String _draft;
+
+  @override
+  void initState() {
+    super.initState();
+    _draft = widget.initialNote;
+    _controller = TextEditingController(text: widget.initialNote);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _setNoteText(String value) {
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    setState(() {
+      _draft = value;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: const BoxDecoration(
+          color: AppColors.surfaceCard,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          border: Border(
+            top: BorderSide(color: AppColors.borderDark, width: 2.5),
+            left: BorderSide(color: AppColors.borderDark, width: 2.5),
+            right: BorderSide(color: AppColors.borderDark, width: 2.5),
+          ),
+        ),
+        child: SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Catatan: ${widget.itemName}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.textMain,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: widget.presetNotes.map((preset) {
+                    final bool active =
+                        _draft.toLowerCase() == preset.toLowerCase();
+                    return GestureDetector(
+                      onTap: () => _setNoteText(active ? '' : preset),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? AppColors.secondaryYellow
+                              : AppColors.surfaceCardAlt,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: AppColors.borderDark,
+                            width: 2.0,
+                          ),
+                        ),
+                        child: Text(
+                          preset,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textMain,
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  maxLength: 40,
+                  onChanged: (val) => setState(() => _draft = val),
+                  decoration: InputDecoration(
+                    hintText: widget.placeholderHint,
+                    filled: true,
+                    fillColor: AppColors.surfaceCardAlt,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderDark,
+                        width: 2.0,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: const BorderSide(
+                        color: AppColors.borderDark,
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: NeoButton(
+                        label: 'Hapus',
+                        backgroundColor: AppColors.surfaceCard,
+                        onPressed: () => Navigator.pop(context, ''),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: NeoButton(
+                        label: 'Simpan',
+                        backgroundColor: AppColors.secondaryYellow,
+                        onPressed: () =>
+                            Navigator.pop(context, _controller.text.trim()),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

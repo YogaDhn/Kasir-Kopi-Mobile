@@ -83,7 +83,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     radius: 12,
                     shadowOffset: const Offset(3, 3),
                   ),
-                  child: const Icon(Icons.check, size: 32, color: AppColors.textMain),
+                  child: const Icon(Icons.check,
+                      size: 32, color: AppColors.textMain),
                 ),
                 const SizedBox(height: 16),
                 const Text(
@@ -129,7 +130,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
   @override
   Widget build(BuildContext context) {
     final double bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    final bool isCashSufficient = _enteredCash >= _totalAmount && _enteredCash > 0;
+    final bool isCashSufficient =
+        _enteredCash >= _totalAmount && _enteredCash > 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -188,7 +190,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         ),
                         itemBuilder: (context, index) {
                           final item = widget.orderItems[index];
+                          final String? note = item.catatanBersih;
+
                           return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
                                 child: Column(
@@ -206,13 +211,38 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                     ),
                                     const SizedBox(height: 2),
                                     Text(
-                                      '${item.jumlah} x ${AppFormatters.rupiah(item.menu.harga)}',
+                                      '${item.jumlah} x${AppFormatters.rupiah(item.menu.harga)}',
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
                                         color: AppColors.textMuted,
                                       ),
                                     ),
+                                    if (note != null) ...[
+                                      const SizedBox(height: 4),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.secondaryYellow,
+                                          borderRadius: BorderRadius.circular(6),
+                                          border: Border.all(
+                                            color: AppColors.borderDark,
+                                            width: 1.5,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          'Catatan: $note',
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.textMain,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ),

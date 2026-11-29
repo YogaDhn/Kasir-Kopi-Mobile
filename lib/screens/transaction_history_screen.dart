@@ -6,6 +6,7 @@ import 'package:uas_pmobile/widgets/neo_badge.dart';
 import 'package:uas_pmobile/widgets/neo_button.dart';
 import 'package:uas_pmobile/widgets/neo_card.dart';
 import 'package:uas_pmobile/widgets/neo_empty_state.dart';
+import 'package:uas_pmobile/widgets/neo_top_toast.dart';
 
 class TransactionHistoryScreen extends StatefulWidget {
   const TransactionHistoryScreen({super.key});
@@ -42,6 +43,16 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       map.putIfAbsent(key, () => []).add(t);
     }
     return map;
+  }
+
+  String _formatRecordItemsWithNotes(TransactionRecord record) {
+    return record.items.map((item) {
+      final String? note = item.catatanBersih;
+      if (note != null) {
+        return '${item.jumlah}x ${item.menu.nama} ($note)';
+      }
+      return '${item.jumlah}x ${item.menu.nama}';
+    }).join(', ');
   }
 
   Future<void> _confirmClearHistory() async {
@@ -124,22 +135,11 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       await TransactionStorageService.clearTransactions();
       await _loadHistory();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Riwayat transaksi telah dibersihkan.',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textMain,
-              ),
-            ),
-            backgroundColor: AppColors.secondaryYellow,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-              side: const BorderSide(color: AppColors.borderDark, width: 2.0),
-            ),
-          ),
+        NeoTopToast.show(
+          context,
+          message: 'Riwayat transaksi telah dibersihkan.',
+          backgroundColor: AppColors.secondaryYellow,
+          icon: Icons.check_circle_outline,
         );
       }
     }
@@ -194,21 +194,39 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                   child: SingleChildScrollView(
                     child: Column(
                       children: record.items.map((item) {
+                        final String? note = item.catatanBersih;
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(vertical: 5),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Expanded(
-                                child: Text(
-                                  '${item.jumlah}x ${item.menu.nama}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textMain,
-                                  ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${item.jumlah}x ${item.menu.nama}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textMain,
+                                      ),
+                                    ),
+                                    if (note != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Catatan: $note',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: AppColors.textMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                               const SizedBox(width: 8),
@@ -230,11 +248,15 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                 const SizedBox(height: 8),
                 const Divider(color: AppColors.borderDark, thickness: 1.5),
                 const SizedBox(height: 8),
-                _buildReceiptRow('Total Bayar', AppFormatters.rupiah(record.totalBayar), isBold: true),
+                _buildReceiptRow('Total Bayar',
+                    AppFormatters.rupiah(record.totalBayar),
+                    isBold: true),
                 const SizedBox(height: 4),
-                _buildReceiptRow('Uang Tunai', AppFormatters.rupiah(record.uangTunai)),
+                _buildReceiptRow(
+                    'Uang Tunai', AppFormatters.rupiah(record.uangTunai)),
                 const SizedBox(height: 4),
-                _buildReceiptRow('Kembalian', AppFormatters.rupiah(record.kembalian)),
+                _buildReceiptRow(
+                    'Kembalian', AppFormatters.rupiah(record.kembalian)),
                 const SizedBox(height: 20),
                 NeoButton(
                   label: 'Tutup',
@@ -392,7 +414,8 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                             const SizedBox(height: 10),
                             ...grouped.entries.map((entry) {
                               final String dateStr = entry.key;
-                              final List<TransactionRecord> dailyList = entry.value;
+                              final List<TransactionRecord> dailyList =
+                                  entry.value;
                               final int dailyTotal = dailyList.fold(
                                   0, (sum, t) => sum + t.totalBayar);
                               return Container(
@@ -534,7 +557,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                     ),
                                     const SizedBox(height: 10),
                                     Text(
-                                      record.itemsSummary,
+                                      _formatRecordItemsWithNotes(record),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
