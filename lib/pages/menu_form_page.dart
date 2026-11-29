@@ -19,6 +19,7 @@ class _MenuFormPageState extends State<MenuFormPage> {
   late final TextEditingController _priceController;
   late String _selectedCategory;
   late String _selectedNoteType;
+  late bool _isAvailable;
 
   static const List<({String value, String label})> _noteTypeOptions = [
     (value: 'otomatis', label: 'Otomatis'),
@@ -39,6 +40,7 @@ class _MenuFormPageState extends State<MenuFormPage> {
     );
     _selectedCategory = item?.isMakanan == true ? 'makanan' : 'minuman';
     _selectedNoteType = item?.normalizedTipeCatatan ?? 'otomatis';
+    _isAvailable = item?.tersedia ?? true;
   }
 
   @override
@@ -65,6 +67,7 @@ class _MenuFormPageState extends State<MenuFormPage> {
       harga: price,
       kategori: _selectedCategory,
       tipeCatatan: _selectedNoteType,
+      tersedia: _isAvailable,
     );
 
     Navigator.pop(context, resultItem);
@@ -231,6 +234,38 @@ class _MenuFormPageState extends State<MenuFormPage> {
                           activeColor: AppColors.primaryCoral,
                           onTap: () =>
                               setState(() => _selectedCategory = 'makanan'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+
+                  const Text(
+                    'Status Ketersediaan',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textMain,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildChoiceChip(
+                          label: 'Ready',
+                          selected: _isAvailable,
+                          activeColor: AppColors.accentTeal,
+                          onTap: () => setState(() => _isAvailable = true),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _buildChoiceChip(
+                          label: 'Stok Habis',
+                          selected: !_isAvailable,
+                          activeColor: AppColors.primaryCoral,
+                          onTap: () => setState(() => _isAvailable = false),
                         ),
                       ),
                     ],

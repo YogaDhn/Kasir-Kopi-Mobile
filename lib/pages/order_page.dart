@@ -2,6 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uas_pmobile/models/menu_item.dart' as model;
 import 'package:uas_pmobile/models/order_item.dart';
 import 'package:uas_pmobile/pages/checkout_page.dart';
+import 'package:uas_pmobile/pages/menu_list_page.dart';
+import 'package:uas_pmobile/screens/transaction_history_screen.dart';
+import 'package:uas_pmobile/services/menu_storage_service.dart';
 import 'package:uas_pmobile/theme/app_theme.dart';
 import 'package:uas_pmobile/widgets/neo_badge.dart';
 import 'package:uas_pmobile/widgets/neo_button.dart';
@@ -11,8 +14,13 @@ import 'package:uas_pmobile/widgets/neo_top_toast.dart';
 
 class OrderPage extends StatefulWidget {
   final List<model.MenuItem> menuList;
+  final ValueChanged<List<model.MenuItem>>? onMenuUpdated;
 
-  const OrderPage({super.key, required this.menuList});
+  const OrderPage({
+    super.key,
+    required this.menuList,
+    this.onMenuUpdated,
+  });
 
   @override
   State<OrderPage> createState() => _OrderPageState();
@@ -69,7 +77,8 @@ class _OrderPageState extends State<OrderPage> {
   ];
 
   final TextEditingController _searchController = TextEditingController();
-  late final Map<String, int> _quantities;
+  late List<model.MenuItem> _menuItems;
+  late Map<String, int> _quantities;
   final Map<String, String> _notes = {};
   String _selectedFilter = 'semua';
   String _searchQuery = '';
@@ -77,7 +86,16 @@ class _OrderPageState extends State<OrderPage> {
   @override
   void initState() {
     super.initState();
-    _quantities = {for (final item in widget.menuList) item.id: 0};
+    _menuItems = List<model.MenuItem>.from(widget.menuList);
+    _quantities = {for (final item in _menuItems) item.id: 0};
+  }
+
+  @override
+  void didUpdateWidget(covariant OrderPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.menuList != widget.menuList) {
+      _syncMenuItems(widget.menuList);
+    }
   }
 
   @override
@@ -86,12 +104,64 @@ class _OrderPageState extends State<OrderPage> {
     super.dispose();
   }
 
+  void _syncMenuItems(List<model.MenuItem> updatedList) {
+    final Map<String, int> nextQuantities = {};
+    final Map<String, String> nextNotes = {};
+
+    for (final item in updatedList) {
+      if (item.tersedia) {
+        final int prevQty = _quantities[item.id] ?? 0;
+        if (prevQty > 0) {
+          nextQuantities[item.id] = prevQty;
+          final String? prevNote = _notes[item.id];
+          if (prevNote != null && prevNote.isNotEmpty) {
+            nextNotes[item.id] = prevNote;
+          }
+        }
+      }
+    }
+
+    setState(() {
+      _menuItems = List<model.MenuItem>.from(updatedList);
+      _quantities = nextQuantities;
+      _notes
+        ..clear()
+        ..addAll(nextNotes);
+    });
+  }
+
+  Future<void> _openMenuManagement() async {
+    final List<model.MenuItem>? returned =
+        await Navigator.push<List<model.MenuItem>>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MenuListPage(initialMenuList: _menuItems),
+      ),
+    );
+
+    final List<model.MenuItem> latestMenu =
+        returned ?? await MenuStorageService.loadMenuItems();
+
+    if (!mounted) return;
+    _syncMenuItems(latestMenu);
+    widget.onMenuUpdated?.call(latestMenu);
+  }
+
+  Future<void> _openHistoryScreen() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const TransactionHistoryScreen(),
+      ),
+    );
+  }
+
   int get _totalItems =>
       _quantities.values.fold(0, (sum, count) => sum + count);
 
   int get _totalPrice {
     int total = 0;
-    for (final menu in widget.menuList) {
+    for (final menu in _menuItems) {
       final int qty = _quantities[menu.id] ?? 0;
       total += menu.harga * qty;
     }
@@ -105,7 +175,7 @@ class _OrderPageState extends State<OrderPage> {
 
   List<model.MenuItem> get _filteredList {
     final String q = _searchQuery.trim().toLowerCase();
-    return widget.menuList.where((m) {
+    return _menuItems.where((m) {
       final bool matchesCategory;
       switch (_selectedFilter) {
         case 'minuman':
@@ -162,9 +232,18 @@ class _OrderPageState extends State<OrderPage> {
     }
   }
 
-  void _increment(String id) {
+  void _increment(model.MenuItem item) {
+    if (!item.tersedia) {
+      NeoTopToast.show(
+        context,
+        message: '${item.nama} sedang stok habis.',
+        backgroundColor: AppColors.primaryCoral,
+        icon: Icons.block,
+      );
+      return;
+    }
     setState(() {
-      _quantities[id] = (_quantities[id] ?? 0) + 1;
+      _quantities[item.id] = (_quantities[item.id] ?? 0) + 1;
     });
   }
 
@@ -183,16 +262,15 @@ class _OrderPageState extends State<OrderPage> {
 
   void _resetOrder() {
     setState(() {
-      for (final key in _quantities.keys) {
-        _quantities[key] = 0;
-      }
+      _quantities.clear();
       _notes.clear();
     });
   }
 
   Future<void> _editItemNote(model.MenuItem item) async {
+    if (!item.tersedia) return;
     if ((_quantities[item.id] ?? 0) <= 0) {
-      _increment(item.id);
+      _increment(item);
     }
 
     final String? result = await showModalBottomSheet<String>(
@@ -222,9 +300,9 @@ class _OrderPageState extends State<OrderPage> {
 
   Future<void> _proceedToCheckout() async {
     final List<OrderItem> selected = [];
-    for (final menu in widget.menuList) {
+    for (final menu in _menuItems) {
       final int qty = _quantities[menu.id] ?? 0;
-      if (qty > 0) {
+      if (qty > 0 && menu.tersedia) {
         final String? note = _notes[menu.id];
         selected.add(
           OrderItem(
@@ -239,7 +317,7 @@ class _OrderPageState extends State<OrderPage> {
     if (selected.isEmpty) {
       NeoTopToast.show(
         context,
-        message: 'Pilih minimal 1 item menu untuk dipesan.',
+        message: 'Pilih minimal 1 item menu yang ready untuk dipesan.',
         backgroundColor: AppColors.primaryCoral,
         icon: Icons.warning_amber_rounded,
       );
@@ -261,46 +339,39 @@ class _OrderPageState extends State<OrderPage> {
         backgroundColor: AppColors.secondaryYellow,
         icon: Icons.check_circle_outline,
       );
-      Navigator.pop(context);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.menuList.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Pesanan Baru'),
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(2.5),
-            child: Container(color: AppColors.borderDark, height: 2.5),
-          ),
-        ),
-        body: NeoEmptyState(
-          title: 'Belum Ada Data Menu',
-          message:
-              'Menu warung kopi belum tersedia. Silakan tambahkan menu terlebih dahulu di halaman utama.',
-          actionLabel: 'Kembali ke Menu',
-          onAction: () => Navigator.pop(context),
-        ),
-      );
-    }
-
+    final bool canPop = Navigator.canPop(context);
     final filtered = _filteredList;
-    final int minumanCount = widget.menuList.where((m) => m.isMinuman).length;
+    final int minumanCount = _menuItems.where((m) => m.isMinuman).length;
     final int gurihCount =
-        widget.menuList.where((m) => m.isMakanan && !_isSweetFood(m)).length;
+        _menuItems.where((m) => m.isMakanan && !_isSweetFood(m)).length;
     final int manisCount =
-        widget.menuList.where((m) => m.isMakanan && _isSweetFood(m)).length;
+        _menuItems.where((m) => m.isMakanan && _isSweetFood(m)).length;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Pesanan Baru'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: () => Navigator.pop(context),
-        ),
+        title: const Text('Kasir Warung Kopi'),
+        leading: canPop
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.pop(context),
+              )
+            : null,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.restaurant_menu),
+            tooltip: 'Kelola Menu',
+            onPressed: _openMenuManagement,
+          ),
+          IconButton(
+            icon: const Icon(Icons.receipt_long),
+            tooltip: 'Riwayat & Profit',
+            onPressed: _openHistoryScreen,
+          ),
           if (_totalItems > 0)
             Padding(
               padding: const EdgeInsets.only(right: 12),
@@ -321,324 +392,359 @@ class _OrderPageState extends State<OrderPage> {
           child: Container(color: AppColors.borderDark, height: 2.5),
         ),
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Column(
+      body: _menuItems.isEmpty
+          ? NeoEmptyState(
+              title: 'Belum Ada Data Menu',
+              message:
+                  'Menu warung kopi belum tersedia. Buka Kelola Menu untuk menambahkan item.',
+              actionLabel: 'Buka Kelola Menu',
+              onAction: _openMenuManagement,
+            )
+          : Column(
               children: [
-                TextField(
-                  controller: _searchController,
-                  onChanged: (val) => setState(() => _searchQuery = val),
-                  decoration: InputDecoration(
-                    hintText: 'Cari nama menu...',
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: AppColors.borderDark,
-                    ),
-                    suffixIcon: _searchQuery.isNotEmpty
-                        ? IconButton(
-                            icon: const Icon(
-                              Icons.close,
-                              color: AppColors.borderDark,
-                            ),
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _searchQuery = '');
-                            },
-                          )
-                        : null,
-                    isDense: true,
-                    filled: true,
-                    fillColor: AppColors.surfaceCard,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(
-                        color: AppColors.borderDark,
-                        width: 2.0,
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(
-                        color: AppColors.borderDark,
-                        width: 2.5,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Column(
                     children: [
-                      _buildFilterChip(
-                        'semua',
-                        'Semua (${widget.menuList.length})',
+                      TextField(
+                        controller: _searchController,
+                        onChanged: (val) => setState(() => _searchQuery = val),
+                        decoration: InputDecoration(
+                          hintText: 'Cari nama menu...',
+                          prefixIcon: const Icon(
+                            Icons.search,
+                            color: AppColors.borderDark,
+                          ),
+                          suffixIcon: _searchQuery.isNotEmpty
+                              ? IconButton(
+                                  icon: const Icon(
+                                    Icons.close,
+                                    color: AppColors.borderDark,
+                                  ),
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                )
+                              : null,
+                          isDense: true,
+                          filled: true,
+                          fillColor: AppColors.surfaceCard,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: AppColors.borderDark,
+                              width: 2.0,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                              color: AppColors.borderDark,
+                              width: 2.5,
+                            ),
+                          ),
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      _buildFilterChip('minuman', 'Minuman ($minumanCount)'),
-                      const SizedBox(width: 8),
-                      _buildFilterChip('gurih', 'Gurih ($gurihCount)'),
-                      const SizedBox(width: 8),
-                      _buildFilterChip('manis', 'Manis ($manisCount)'),
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _buildFilterChip(
+                              'semua',
+                              'Semua (${_menuItems.length})',
+                            ),
+                            const SizedBox(width: 8),
+                            _buildFilterChip(
+                                'minuman', 'Minuman ($minumanCount)'),
+                            const SizedBox(width: 8),
+                            _buildFilterChip('gurih', 'Gurih ($gurihCount)'),
+                            const SizedBox(width: 8),
+                            _buildFilterChip('manis', 'Manis ($manisCount)'),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: filtered.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Tidak ada menu yang cocok dengan filter atau pencarian.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textMuted,
-                      ),
-                    ),
-                  )
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      mainAxisExtent: 242,
-                    ),
-                    itemCount: filtered.length,
-                    itemBuilder: (context, index) {
-                      final model.MenuItem item = filtered[index];
-                      final int qty = _quantities[item.id] ?? 0;
-                      final String? note = _notes[item.id];
-                      final int itemSubtotal = item.harga * qty;
-                      final bool isMakanan = item.isMakanan;
-                      final Color categoryColor = isMakanan
-                          ? AppColors.primaryCoral
-                          : AppColors.secondaryYellow;
+                Expanded(
+                  child: filtered.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'Tidak ada menu yang cocok dengan filter atau pencarian.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                        )
+                      : GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 116),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            mainAxisExtent: 242,
+                          ),
+                          itemCount: filtered.length,
+                          itemBuilder: (context, index) {
+                            final model.MenuItem item = filtered[index];
+                            final bool isAvailable = item.tersedia;
+                            final int qty =
+                                isAvailable ? (_quantities[item.id] ?? 0) : 0;
+                            final String? note = _notes[item.id];
+                            final int itemSubtotal = item.harga * qty;
+                            final bool isMakanan = item.isMakanan;
+                            final Color categoryColor = isMakanan
+                                ? AppColors.primaryCoral
+                                : AppColors.secondaryYellow;
 
-                      return NeoCard(
-                        padding: const EdgeInsets.all(10),
-                        color: qty > 0
-                            ? AppColors.surfaceCardAlt
-                            : AppColors.surfaceCard,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Container(
-                                  width: 34,
-                                  height: 34,
-                                  decoration: BoxDecoration(
-                                    color: categoryColor,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: AppColors.borderDark,
-                                      width: 2.0,
+                            return Opacity(
+                              opacity: isAvailable ? 1.0 : 0.65,
+                              child: NeoCard(
+                                padding: const EdgeInsets.all(10),
+                                color: !isAvailable
+                                    ? AppColors.surfaceCardAlt
+                                    : (qty > 0
+                                        ? AppColors.surfaceCardAlt
+                                        : AppColors.surfaceCard),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
+                                      children: [
+                                        Container(
+                                          width: 34,
+                                          height: 34,
+                                          decoration: BoxDecoration(
+                                            color: isAvailable
+                                                ? categoryColor
+                                                : const Color(0xFFE5E7EB),
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: AppColors.borderDark,
+                                              width: 2.0,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            isMakanan
+                                                ? Icons.restaurant
+                                                : Icons.local_cafe,
+                                            size: 18,
+                                            color: AppColors.textMain,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          child: NeoBadge(
+                                            label: isAvailable
+                                                ? (isMakanan
+                                                    ? 'Makanan'
+                                                    : 'Minuman')
+                                                : 'Stok Habis',
+                                            backgroundColor: isAvailable
+                                                ? categoryColor
+                                                : AppColors.primaryCoral,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
-                                  child: Icon(
-                                    isMakanan
-                                        ? Icons.restaurant
-                                        : Icons.local_cafe,
-                                    size: 18,
-                                    color: AppColors.textMain,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: NeoBadge(
-                                    label: isMakanan ? 'Makanan' : 'Minuman',
-                                    backgroundColor: categoryColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              item.nama,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.textMain,
-                                height: 1.2,
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              AppFormatters.rupiah(item.harga),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.textMuted,
-                              ),
-                            ),
-                            if (qty > 0) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                'Sub: ${AppFormatters.rupiah(itemSubtotal)}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.textMain,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              GestureDetector(
-                                onTap: () => _editItemNote(item),
-                                child: Container(
-                                  width: double.infinity,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: (note != null && note.isNotEmpty)
-                                        ? AppColors.secondaryYellow
-                                        : AppColors.surfaceCard,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(
-                                      color: AppColors.borderDark,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    (note != null && note.isNotEmpty)
-                                        ? 'Catatan: $note'
-                                        : '+ Catatan',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                      color: AppColors.textMain,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                            const Spacer(),
-                            Row(
-                              children: [
-                                _buildStepperButton(
-                                  icon: Icons.remove,
-                                  color: qty > 0
-                                      ? AppColors.surfaceCard
-                                      : const Color(0xFFE5E7EB),
-                                  onTap: qty > 0
-                                      ? () => _decrement(item.id)
-                                      : null,
-                                ),
-                                Expanded(
-                                  child: Container(
-                                    height: 34,
-                                    margin: const EdgeInsets.symmetric(
-                                        horizontal: 6),
-                                    alignment: Alignment.center,
-                                    decoration: BoxDecoration(
-                                      color: qty > 0
-                                          ? AppColors.secondaryYellow
-                                          : AppColors.surfaceCard,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: AppColors.borderDark,
-                                        width: 2.0,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      '$qty',
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      item.nama,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w800,
                                         color: AppColors.textMain,
+                                        height: 1.2,
                                       ),
                                     ),
-                                  ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      AppFormatters.rupiah(item.harga),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textMuted,
+                                      ),
+                                    ),
+                                    if (isAvailable && qty > 0) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        'Sub: ${AppFormatters.rupiah(itemSubtotal)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.textMain,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      GestureDetector(
+                                        onTap: () => _editItemNote(item),
+                                        child: Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: (note != null &&
+                                                    note.isNotEmpty)
+                                                ? AppColors.secondaryYellow
+                                                : AppColors.surfaceCard,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                            border: Border.all(
+                                              color: AppColors.borderDark,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            (note != null && note.isNotEmpty)
+                                                ? 'Catatan: $note'
+                                                : '+ Catatan',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textMain,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    Row(
+                                      children: [
+                                        _buildStepperButton(
+                                          icon: Icons.remove,
+                                          color: (isAvailable && qty > 0)
+                                              ? AppColors.surfaceCard
+                                              : const Color(0xFFE5E7EB),
+                                          onTap: (isAvailable && qty > 0)
+                                              ? () => _decrement(item.id)
+                                              : null,
+                                        ),
+                                        Expanded(
+                                          child: Container(
+                                            height: 34,
+                                            margin: const EdgeInsets.symmetric(
+                                                horizontal: 6),
+                                            alignment: Alignment.center,
+                                            decoration: BoxDecoration(
+                                              color: (isAvailable && qty > 0)
+                                                  ? AppColors.secondaryYellow
+                                                  : AppColors.surfaceCard,
+                                              borderRadius:
+                                                  BorderRadius.circular(8),
+                                              border: Border.all(
+                                                color: AppColors.borderDark,
+                                                width: 2.0,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              isAvailable ? '$qty' : 'Habis',
+                                              style: TextStyle(
+                                                fontSize: isAvailable ? 14 : 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: AppColors.textMain,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        _buildStepperButton(
+                                          icon: Icons.add,
+                                          color: isAvailable
+                                              ? AppColors.accentTeal
+                                              : const Color(0xFFE5E7EB),
+                                          onTap: isAvailable
+                                              ? () => _increment(item)
+                                              : null,
+                                        ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                _buildStepperButton(
-                                  icon: Icons.add,
-                                  color: AppColors.accentTeal,
-                                  onTap: () => _increment(item.id),
-                                ),
-                              ],
-                            ),
-                          ],
+                              ),
+                            );
+                          },
                         ),
-                      );
-                    },
-                  ),
-          ),
-        ],
-      ),
-      bottomSheet: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: const BoxDecoration(
-          color: AppColors.surfaceCard,
-          border: Border(
-            top: BorderSide(color: AppColors.borderDark, width: 2.5),
-          ),
-        ),
-        child: SafeArea(
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                ),
+              ],
+            ),
+      bottomSheet: _menuItems.isEmpty
+          ? null
+          : Container(
+              padding: const EdgeInsets.all(16),
+              decoration: const BoxDecoration(
+                color: AppColors.surfaceCard,
+                border: Border(
+                  top: BorderSide(color: AppColors.borderDark, width: 2.5),
+                ),
+              ),
+              child: SafeArea(
+                child: Row(
                   children: [
-                    Text(
-                      '$_totalItems Item Dipilih',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textMuted,
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$_totalItems Item Dipilih',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              AppFormatters.rupiah(_totalPrice),
+                              style: const TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.textMain,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        AppFormatters.rupiah(_totalPrice),
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w900,
-                          color: AppColors.textMain,
-                        ),
-                      ),
+                    const SizedBox(width: 12),
+                    NeoButton(
+                      label: 'Ringkasan Bayar',
+                      icon: Icons.arrow_forward,
+                      backgroundColor: _totalItems > 0
+                          ? AppColors.accentTeal
+                          : const Color(0xFFE5E7EB),
+                      onPressed: _totalItems > 0 ? _proceedToCheckout : null,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              NeoButton(
-                label: 'Ringkasan Bayar',
-                icon: Icons.arrow_forward,
-                backgroundColor: _totalItems > 0
-                    ? AppColors.accentTeal
-                    : const Color(0xFFE5E7EB),
-                onPressed: _totalItems > 0 ? _proceedToCheckout : null,
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
     );
   }
 
