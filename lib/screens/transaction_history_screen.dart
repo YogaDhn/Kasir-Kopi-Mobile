@@ -21,29 +21,28 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   List<TransactionRecord> _transactions = [];
   bool _isLoading = true;
 
-  /// `null` berarti menampilkan semua tanggal; selain itu berisi key tanggal (`record.formattedDate`).
-  String? _selectedDateKey;
+  /// Menyimpan key tanggal terpilih (default `Hari Ini`, bisa `Kemarin` atau tanggal dari kalender).
+  late String _selectedDateKey;
 
   @override
   void initState() {
     super.initState();
+    _selectedDateKey = _todayKey;
     _loadHistory();
   }
+
+  String get _todayKey => _formatDateOnly(DateTime.now());
+
+  String get _yesterdayKey =>
+      _formatDateOnly(DateTime.now().subtract(const Duration(days: 1)));
 
   Future<void> _loadHistory() async {
     setState(() => _isLoading = true);
     final List<TransactionRecord> data =
         await TransactionStorageService.loadTransactions();
 
-    final String todayKey = _formatDateOnly(DateTime.now());
-    final bool hasToday = data.any((t) => t.formattedDate == todayKey);
-
     setState(() {
       _transactions = data;
-      if (_selectedDateKey != null &&
-          !data.any((t) => t.formattedDate == _selectedDateKey)) {
-        _selectedDateKey = hasToday ? todayKey : null;
-      }
       _isLoading = false;
     });
   }
@@ -77,9 +76,6 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   }
 
   List<TransactionRecord> get _visibleTransactions {
-    if (_selectedDateKey == null) {
-      return _transactions;
-    }
     return _transactions
         .where((t) => t.formattedDate == _selectedDateKey)
         .toList();
@@ -106,13 +102,11 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   }
 
   Future<void> _pickDateFromCalendar() async {
-    final DateTime initialDate = _selectedDateKey != null
-        ? (_transactions
-                .where((t) => t.formattedDate == _selectedDateKey)
-                .map((t) => t.tanggalWaktu)
-                .firstOrNull ??
-            DateTime.now())
-        : DateTime.now();
+    final DateTime initialDate = _transactions
+            .where((t) => t.formattedDate == _selectedDateKey)
+            .map((t) => t.tanggalWaktu)
+            .firstOrNull ??
+        DateTime.now();
 
     final DateTime? picked = await showDatePicker(
       context: context,
@@ -460,7 +454,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: isSelected ? AppColors.secondaryYellow : AppColors.bgCanvas,
           borderRadius: BorderRadius.circular(8),
@@ -475,18 +469,25 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
           ],
         ),
         child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
               Icon(icon, size: 15, color: AppColors.textMain),
               const SizedBox(width: 6),
             ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
-                color: AppColors.textMain,
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w600,
+                  color: AppColors.textMain,
+                ),
               ),
             ),
           ],
@@ -502,16 +503,22 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
     final int todayCount =
         TransactionStorageService.calculateTodayCount(_transactions);
     final grouped = _groupedTransactions;
-    final List<String> dateKeys = grouped.keys.toList();
+    final String todayKey = _todayKey;
+    final String yesterdayKey = _yesterdayKey;
     final List<TransactionRecord> visibleTransactions = _visibleTransactions;
 
-    final List<TransactionRecord> selectedDateRecords = _selectedDateKey == null
-        ? _transactions
-        : (grouped[_selectedDateKey] ?? const <TransactionRecord>[]);
+    final List<TransactionRecord> selectedDateRecords =
+        grouped[_selectedDateKey] ?? const <TransactionRecord>[];
     final int selectedDateOmzet =
         selectedDateRecords.fold(0, (sum, t) => sum + t.totalBayar);
     final List<({String nama, int qty})> topItems =
         _topSellingItems(selectedDateRecords);
+
+    final String activeDateLabel = _selectedDateKey == todayKey
+        ? 'Hari Ini • $todayKey'
+        : _selectedDateKey == yesterdayKey
+            ? 'Kemarin • $yesterdayKey'
+            : _selectedDateKey;
 
     return Scaffold(
       appBar: AppBar(
@@ -635,29 +642,27 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                               ],
                             ),
                             const SizedBox(height: 10),
-                            SingleChildScrollView(
-                              scrollDirection: Axis.horizontal,
-                              child: Row(
-                                children: [
-                                  _buildDateFilterChip(
-                                    label: 'Semua (${_transactions.length})',
-                                    isSelected: _selectedDateKey == null,
-                                    onTap: () =>
-                                        setState(() => _selectedDateKey = null),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _buildDateFilterChip(
+                                    label: 'Hari Ini',
+                                    isSelected: _selectedDateKey == todayKey,
+                                    onTap: () => setState(
+                                        () => _selectedDateKey = todayKey),
                                   ),
-                                  ...dateKeys.map((key) {
-                                    return Padding(
-                                      padding: const EdgeInsets.only(left: 8),
-                                      child: _buildDateFilterChip(
-                                        label: key,
-                                        isSelected: _selectedDateKey == key,
-                                        onTap: () => setState(
-                                            () => _selectedDateKey = key),
-                                      ),
-                                    );
-                                  }),
-                                ],
-                              ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: _buildDateFilterChip(
+                                    label: 'Kemarin',
+                                    isSelected:
+                                        _selectedDateKey == yesterdayKey,
+                                    onTap: () => setState(() =>
+                                        _selectedDateKey = yesterdayKey),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             Container(
@@ -678,7 +683,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        _selectedDateKey ?? 'Semua Tanggal',
+                                        activeDateLabel,
                                         style: const TextStyle(
                                           fontSize: 13,
                                           fontWeight: FontWeight.w800,
@@ -798,16 +803,19 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            _selectedDateKey == null
-                                ? 'Semua Transaksi'
-                                : 'Transaksi • $_selectedDateKey',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.textMain,
+                          Expanded(
+                            child: Text(
+                              'Transaksi • $activeDateLabel',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textMain,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: 8),
                           NeoBadge(
                             label: '${visibleTransactions.length} Data',
                             backgroundColor: AppColors.accentTeal,
@@ -821,21 +829,24 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                           padding: const EdgeInsets.all(16),
                           child: Column(
                             children: [
-                              const Text(
-                                'Tidak ada transaksi pada tanggal ini.',
-                                style: TextStyle(
+                              Text(
+                                'Belum ada transaksi pada tanggal $_selectedDateKey.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700,
                                   color: AppColors.textMuted,
                                 ),
                               ),
-                              const SizedBox(height: 10),
-                              NeoButton(
-                                label: 'Tampilkan Semua',
-                                backgroundColor: AppColors.secondaryYellow,
-                                onPressed: () =>
-                                    setState(() => _selectedDateKey = null),
-                              ),
+                              if (_selectedDateKey != todayKey) ...[
+                                const SizedBox(height: 10),
+                                NeoButton(
+                                  label: 'Lihat Hari Ini',
+                                  backgroundColor: AppColors.secondaryYellow,
+                                  onPressed: () => setState(
+                                      () => _selectedDateKey = todayKey),
+                                ),
+                              ],
                             ],
                           ),
                         )
